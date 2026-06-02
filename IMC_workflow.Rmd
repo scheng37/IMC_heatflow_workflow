@@ -1,0 +1,322 @@
+---
+title: "IMC heat-flow processing workflow"
+author: "Shih-Huai (Lora) Cheng"
+date: "2025-10-06"
+output:
+  github_document:
+    toc: true
+    toc_depth: 3
+---
+
+# Overview
+
+This R Markdown file documents the workflow used to process isothermal microcalorimetry (IMC) heat-flow data from *Desulfovibrio vulgaris* Hildenborough assays. The workflow focuses on heat-flow processing, thermogram analysis, and total/cumulative heat calculation.
+
+The instrument-specific LOD and LOQ values used in this workflow were derived from blank-vial baseline modeling,as described in the manuscript and Supplemental Information. This workflow applies LOD and LOQ values during heat-flow processing but does not include the baseline modeling step.
+
+# Required input file
+
+This workflow uses the raw IMC heat-flow export file:
+
+- `20251006-calscreener-method-heatflow.csv`
+
+The file should contain elapsed time in the first column and heat-flow measurements for individual wells in the remaining columns. File paths may need to be adjusted depending on the local directory structure.
+
+# Software and packages
+
+```{r setup, message=FALSE, warning=FALSE}
+library(readr)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(forcats)
+library(tibble)
+```
+
+# User-defined constants
+
+```{r constants}
+# Instrument-specific thresholds derived from blank-vial baseline modeling.
+# See manuscript and Supplementary Information for the baseline model and threshold calculation.
+LOD <- 0.9997   # µW
+LOQ <- 3.3324   # µW
+```
+
+# Load heat-flow data
+
+```{r load-heatflow-data}
+heatflow <- read_csv("20251006-calscreener-method-heatflow.csv")
+```
+
+# Heat-flow processing
+
+## Reshape and annotate IMC data
+
+The raw IMC export is converted from wide to long format. Well identifiers, inoculum treatments, control status, and elapsed time are extracted from the exported column names.
+
+```{r prepare-heatflow-data}
+# Rename the elapsed-time column.
+colnames(heatflow)[1] <- "sec"
+
+hf <- heatflow %>%
+  pivot_longer(
+    cols = -sec,
+    names_to = "raw_name",
+    values_to = "heatflow"
+  ) %>%
+  # Remove thermodynamic reference channels from subsequent sample analysis.
+  filter(!str_detect(raw_name, regex("\\bref(erence)?\\b", ignore_case = TRUE))) %>%
+  mutate(
+    # Extract well position.
+    cell = str_extract(raw_name, regex("\\b[A-F]\\d{1,2}\\b")),
+    cell_row = str_extract(cell, "[A-F]"),
+    cell_col = as.integer(str_extract(cell, "\\d+")),
+
+    # Extract and standardize inoculum treatment labels.
+    size_raw = str_extract(
+      raw_name,
+      regex("(?:0[\\.,]?4|0[\\.,]?6|0[\\.,]?8)\\s*%?", ignore_case = TRUE)
+    ),
+    inoculate = case_when(
+      !is.na(size_raw) ~ size_raw %>%
+        str_replace(",", ".") %>%
+        str_extract("0\\.?[468]") %>%
+        str_replace("^0\\.(\\d)$", "0.\\1%"),
+      TRUE ~ NA_character_
+    ),
+    inoculate = if_else(
+      !is.na(inoculate) & !str_detect(inoculate, "%$"),
+      paste0(inoculate, "%"),
+      inoculate
+    ),
+    inoculate = factor(inoculate, levels = c("0.4%", "0.6%", "0.8%")),
+
+    # Identify control wells.
+    is_control = str_detect(raw_name, regex("control", ignore_case = TRUE)),
+
+    # Assign assay group based on plate position.
+    plate_group = case_when(
+      cell_row %in% c("A", "B", "C") ~ as.character(cell_col),
+      cell_row %in% c("D", "E", "F") ~ as.character(cell_col + 8L),
+      TRUE ~ NA_character_
+    ),
+
+    # Add elapsed time in minutes and hours.
+    min = sec / 60,
+    hrs = sec / 3600
+  )
+
+# Select the analysis window for culture heat-flow data.
+# The manuscript describes exclusion of the initial 2 h for blank-vial
+# baseline modeling. For culture thermogram analysis, the
+# window was intentionally restricted to 460-5715 min to focus on the
+# stable post-equilibration period and the portion of the run used for
+# thermogram metric extraction.
+ hf_sample <- hf %>%
+  filter(!is_control) %>%
+  filter(min >= 460, min <= 5715)
+```
+
+## Within-run baseline correction and LOD/LOQ handling
+
+For each sample well, within-run baseline correction was performed using the mean heat flow from a selected pre-activity interval. After correction, the instrument-specific LOD and LOQ thresholds were applied to the corrected heat-flow data. Values below the LOD were set to 0, and values between the LOD and LOQ were assigned half of the LOQ.
+
+```{r baseline-correction-and-thresholding}
+# Within-run baseline interval selected from the stabilized pre-onset region.
+hf_baseline <- hf_sample %>%
+  filter(min >= 460, min <= 560)
+
+baseline_stats <- hf_baseline %>%
+  group_by(cell) %>%
+  summarise(
+    baseline_mean = mean(heatflow, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+hf_processed <- hf_sample %>%
+  left_join(baseline_stats, by = "cell") %>%
+  mutate(
+    heatflow_corrected = heatflow - baseline_mean,
+    heatflow_processed = case_when(
+      heatflow_corrected < LOD ~ 0,
+      heatflow_corrected >= LOD & heatflow_corrected < LOQ ~ LOQ / 2,
+      TRUE ~ heatflow_corrected
+    )
+  )
+```
+
+# Thermogram analysis
+
+## Metabolic onset and peak heat flow
+
+Metabolic onset was defined as the first time point at which corrected heat flow exceeded the instrument-specific LOD. Peak heat flow was defined as the maximum corrected heat flow for each replicate.
+
+```{r onset-and-peak}
+onset_hf <- hf_processed %>%
+  filter(heatflow_corrected >= LOD) %>%
+  group_by(inoculate, cell) %>%
+  slice_min(order_by = min, with_ties = FALSE) %>%
+  select(inoculate, cell, onset_time_min = min, onset_time_hr = hrs, onset_heatflow = heatflow_corrected) %>%
+  ungroup()
+
+hf_peak <- hf_processed %>%
+  group_by(inoculate, cell) %>%
+  filter(heatflow_corrected == max(heatflow_corrected, na.rm = TRUE)) %>%
+  select(inoculate, cell, peak_time_min = min, peak_time_hr = hrs, peak_heatflow = heatflow_corrected) %>%
+  ungroup()
+
+onset_summary <- onset_hf %>%
+  group_by(inoculate) %>%
+  summarise(
+    n = n(),
+    mean_onset_time_hr = mean(onset_time_hr, na.rm = TRUE),
+    sd_onset_time_hr = sd(onset_time_hr, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+peak_summary <- hf_peak %>%
+  group_by(inoculate) %>%
+  summarise(
+    n = n(),
+    mean_peak_time_hr = mean(peak_time_hr, na.rm = TRUE),
+    sd_peak_time_hr = sd(peak_time_hr, na.rm = TRUE),
+    mean_peak_heatflow_uW = mean(peak_heatflow, na.rm = TRUE),
+    sd_peak_heatflow_uW = sd(peak_heatflow, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+onset_summary
+peak_summary
+```
+
+## Rising-phase heat-flow increase constant
+
+The rising phase was defined as the interval between metabolic onset and peak heat flow. A log-linear model was fitted to the processed heat-flow signal in this interval for each replicate. The fitted slope was used as an apparent heat-flow increase constant. This parameter describes rising-phase heat-flow development and is not intended as a direct measurement of cellular growth.
+
+```{r rising-phase-analysis}
+rising_window <- onset_hf %>%
+  inner_join(hf_peak, by = c("inoculate", "cell"))
+
+hf_rising <- hf_processed %>%
+  inner_join(rising_window, by = c("inoculate", "cell")) %>%
+  filter(min >= onset_time_min, min <= peak_time_min) %>%
+  filter(heatflow_processed > 0) %>%
+  mutate(log_heatflow = log(heatflow_processed))
+
+rising_rate <- hf_rising %>%
+  group_by(inoculate, cell) %>%
+  summarise(
+    mu = coef(lm(log_heatflow ~ min))[2],
+    apparent_doubling_time_min = log(2) / mu,
+    .groups = "drop"
+  )
+
+rising_rate_summary <- rising_rate %>%
+  group_by(inoculate) %>%
+  summarise(
+    n = n(),
+    mean_mu = mean(mu, na.rm = TRUE),
+    sd_mu = sd(mu, na.rm = TRUE),
+    mean_apparent_doubling_time_hr = mean(apparent_doubling_time_min, na.rm = TRUE) / 60,
+    sd_apparent_doubling_time_hr = sd(apparent_doubling_time_min, na.rm = TRUE) / 60,
+    .groups = "drop"
+  )
+
+rising_rate_summary
+```
+
+
+# Total and cumulative heat calculation
+
+Total heat was calculated by trapezoidal integration of processed heat flow over time for each replicate. Heat flow in µW was converted to joules during integration.
+
+```{r total-and-cumulative-heat}
+auc_j_hours <- function(hr, uW) {
+  o <- order(hr)
+  t <- as.numeric(hr[o])
+  y <- as.numeric(uW[o])
+  ok <- is.finite(t) & is.finite(y)
+  t <- t[ok]
+  y <- y[ok]
+  if (length(t) < 2) return(NA_real_)
+  sum(0.5 * (y[-length(y)] + y[-1]) * diff(t)) * 3600e-6
+}
+
+heat_auc <- hf_processed %>%
+  transmute(inoculate, cell, hr = hrs, uW = heatflow_processed) %>%
+  group_by(inoculate, cell) %>%
+  summarise(
+    total_heat_J = auc_j_hours(hr, uW),
+    .groups = "drop"
+  )
+
+heat_auc_summary <- heat_auc %>%
+  group_by(inoculate) %>%
+  summarise(
+    n = n(),
+    mean_total_heat_J = mean(total_heat_J, na.rm = TRUE),
+    sd_total_heat_J = sd(total_heat_J, na.rm = TRUE),
+    se_total_heat_J = sd_total_heat_J / sqrt(n),
+    .groups = "drop"
+  )
+
+hf_cumulative <- hf_processed %>%
+  arrange(inoculate, cell, hrs) %>%
+  group_by(inoculate, cell) %>%
+  mutate(
+    dt_s = c(0, diff(hrs)) * 3600,
+    trap_J = ((heatflow_processed + lag(heatflow_processed, default = first(heatflow_processed))) / 2) * 1e-6 * dt_s,
+    cumulative_heat_J = cumsum(trap_J)
+  ) %>%
+  ungroup()
+
+hf_cumulative_summary <- hf_cumulative %>%
+  group_by(inoculate, hrs) %>%
+  summarise(
+    mean_cumulative_heat_J = mean(cumulative_heat_J, na.rm = TRUE),
+    sd_cumulative_heat_J = sd(cumulative_heat_J, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+heat_auc_summary
+```
+
+# Optional statistical comparisons
+
+These comparisons were used to evaluate whether thermogram-derived metrics differed among inoculum treatments.
+
+```{r optional-statistical-comparisons}
+# Total heat.
+anova_total_heat <- aov(total_heat_J ~ factor(inoculate), data = heat_auc)
+summary(anova_total_heat)
+
+# Peak heat flow.
+anova_peak_heat <- aov(peak_heatflow ~ factor(inoculate), data = hf_peak)
+summary(anova_peak_heat)
+TukeyHSD(anova_peak_heat)
+
+# Peak timing.
+anova_peak_time <- aov(peak_time_min ~ factor(inoculate), data = hf_peak)
+summary(anova_peak_time)
+TukeyHSD(anova_peak_time)
+```
+
+# Export processed outputs
+
+The processed heat-flow table and summary tables can be exported for recordkeeping or downstream plotting.
+
+```{r export-processed-outputs, eval=FALSE}
+write_csv(hf_processed, "processed_heatflow.csv")
+write_csv(onset_summary, "thermogram_onset_summary.csv")
+write_csv(peak_summary, "thermogram_peak_summary.csv")
+write_csv(rising_rate_summary, "rising_phase_summary.csv")
+write_csv(phase_summary, "thermogram_phase_summary.csv")
+write_csv(heat_auc_summary, "total_heat_summary.csv")
+write_csv(hf_cumulative_summary, "cumulative_heat_summary.csv")
+```
+
+# Session information
+
+```{r session-info}
+sessionInfo()
+```
