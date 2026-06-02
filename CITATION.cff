@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this workflow, please cite the associated manuscript when available and the archived repository DOI."
+title: "IMC heat-flow processing workflow for low-energy anaerobic systems"
+type: software
+authors:
+  - family-names: Cheng
+    given-names: Shih-Huai
+repository-code: "https://github.com/scheng37/IMC_heatflow_workflow"
+abstract: "R Markdown workflow for heat-flow processing, thermogram analysis, and cumulative/total heat calculation for isothermal microcalorimetry data from low-energy anaerobic systems."
+keywords:
+  - isothermal microcalorimetry
+  - heat flow
+  - anaerobic metabolism
+  - thermogram analysis
+  - environmental biotechnology
+license: MIT
