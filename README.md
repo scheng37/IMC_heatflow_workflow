@@ -6,6 +6,6 @@ This workflow accompanies a manuscript currently under submission. If you use th
 # Repository contents
 
 - `IMC_workflow.Rmd`: R Markdown workflow for heat-flow processing, thermogram analysis, and total heat calculation.
-- `20251006-calscreener-method-heatflow.csv`: Processed heat-flow input data used to demonstrate the workflow.
+- `20251006-calscreener-method-heatflow.csv`: Heat-flow input data used to demonstrate the workflow.
 - `CITATION.cff`: Citation information for this repository.
 - `LICENSE`: MIT license.
