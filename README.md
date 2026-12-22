@@ -1,7 +1,6 @@
 # IMC_heatflow_workflow
-R Markdown workflow for IMC heat-flow processing and thermogram analysis in low-energy anaerobic systems.
+This workflow accompanies the manuscript “Benchmarking Isothermal Microcalorimetry for Low-Level Anaerobic Metabolism with a Statistical Detection Limit Framework,” accepted for publication in iScience. If you use this workflow, please cite the Zenodo archive and the article once published.
 
-This workflow accompanies a manuscript currently under submission. If you use this workflow, please cite the archived repository DOI when available and the associated manuscript after publication.
 
 # Repository contents
 
