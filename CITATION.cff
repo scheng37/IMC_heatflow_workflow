@@ -1,16 +1,28 @@
-cff-version: 1.2.0
-message: "If you use this workflow, please cite the associated manuscript when available and the archived repository DOI."
-title: "IMC heat-flow processing workflow for low-energy anaerobic systems"
-type: software
+cff-version: "1.2.0"
+message: "If you use this workflow, please cite the Zenodo archive and the associated iScience article once it is published."
+title: "Benchmarking Isothermal Microcalorimetry for Low-Level Anaerobic Metabolism with a Statistical Detection Limit Framework"
+type: dataset
 authors:
   - family-names: Cheng
     given-names: Shih-Huai
+  - family-names: Prabakaran
+    given-names: Avanti
+  - family-names: Torrents
+    given-names: Alba
+  - family-names: Kjellerup
+    given-names: Birthe
+version: "v1.0.0"
+date-released: "2026-06-02"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.20513477"
 repository-code: "https://github.com/scheng37/IMC_heatflow_workflow"
-abstract: "R Markdown workflow for heat-flow processing, thermogram analysis, and cumulative/total heat calculation for isothermal microcalorimetry data from low-energy anaerobic systems."
+abstract: 'Data and code associated with the manuscript "Benchmarking Isothermal Microcalorimetry for Low-Level Anaerobic Metabolism with a Statistical Detection Limit Framework".'
 keywords:
   - isothermal microcalorimetry
   - heat flow
   - anaerobic metabolism
   - thermogram analysis
   - environmental biotechnology
+  - microbial metabolic activity
 license: MIT
